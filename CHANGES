@@ -45,11 +45,13 @@ Version 2.22.0
 
   * Asciidoc (#3421)
   * CSV (#1952, #3338)
+  * FASTA (#3019, #3420)
   * Flex scanner definitions (#3524)
   * Magik (#2950)
   * MoonBit (#3684)
   * MUMPS (#2089)
   * Text with comments (#3113)
+  * Verse (#3422)
 
 - New/updated styles:
 

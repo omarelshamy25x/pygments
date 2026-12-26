@@ -281,6 +281,14 @@ def test_guess_carbon_lexer():
     assert lexer.__class__.__name__ == 'CarbonLexer'
 
 
+def test_fasta_analyse_text():
+    analyse = get_lexer_by_name('fasta').analyse_text
+    assert analyse('>seq description\nACGTNN--\n>other\nMELK*\n') == 0.1
+    assert analyse('> quoted text\nordinary prose\n') == 0.0
+    assert analyse('>seq\nnot a sequence!\n') == 0.0
+    assert analyse('>seq\n') == 0.0
+
+
 @pytest.mark.parametrize(
     'filename, code, expected',
     [
