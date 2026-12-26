@@ -77,6 +77,10 @@ class JavaLexer(RegexLexer):
             (r'"""\n', String, 'multiline_string'),
             (r'"', String, 'string'),
             (r"'\\[0-7]{1,3}'|'\\.'|'[^\\]'|'\\u+[0-9a-fA-F]{4}'", String.Char),
+            (r'(?<![=<>!])(=)(?!=)([ \t]*)((?:[^\W\d]|\$)[\w$]*)(?=[ \t]*\()',
+             bygroups(Operator, Whitespace, Name.Function.Call)),
+            (r'(\.)((?:[^\W\d]|\$)[\w$]*)(?=[ \t]*\()',
+             bygroups(Punctuation, Name.Function.Call)),
             (r'(\.)((?:[^\W\d]|\$)[\w$]*)', bygroups(Punctuation,
                                                      Name.Attribute)),
             (r'([^\W\d]|\$)[\w$]*', Name),
@@ -326,13 +330,14 @@ class ScalaLexer(RegexLexer):
         'constants': [
             (r'\b(this|super)\b', Name.Builtin.Pseudo),
             (r'(true|false|null)\b', Keyword.Constant),
-            (r'0[xX][0-9a-fA-F_]*', Number.Hex),
+            (r'0[xX][0-9a-fA-F_]*[lL]?', Number.Hex),
+            (r'0[bB][01][01_]*[lL]?', Number.Bin),
             (r'([0-9][0-9_]*\.[0-9][0-9_]*|\.[0-9][0-9_]*)'
              r'([eE][+-]?[0-9][0-9_]*)?[fFdD]?', Number.Float),
-            (r'[0-9]+([eE][+-]?[0-9]+)?[fFdD]', Number.Float),
-            (r'[0-9]+([eE][+-]?[0-9]+)[fFdD]?', Number.Float),
-            (r'[0-9]+[lL]', Number.Integer.Long),
-            (r'[0-9]+', Number.Integer),
+            (r'[0-9][0-9_]*([eE][+-]?[0-9][0-9_]*)?[fFdD]', Number.Float),
+            (r'[0-9][0-9_]*([eE][+-]?[0-9][0-9_]*)[fFdD]?', Number.Float),
+            (r'[0-9][0-9_]*[lL]', Number.Integer.Long),
+            (r'[0-9][0-9_]*', Number.Integer),
             (r'""".*?"""(?!")', String),
             (r'"(?:\\[\s\S]|[^"\\])*"', String),
             (r"(')(\\.)(')", bygroups(String.Char, String.Escape, String.Char)),
@@ -645,6 +650,8 @@ class GroovyLexer(RegexLexer):
             (r"'(\\\\|\\[^\\]|[^'\\])*'", String.Single, ('#pop', 'after-operand')),
             (r"'\\.'|'[^\\]'|'\\u[0-9a-fA-F]{4}'", String.Char,
              ('#pop', 'after-operand')),
+            (r'(\.)([a-zA-Z_]\w*)(?=[ \t]*\()',
+             bygroups(Operator, Name.Function.Call), ('#pop', 'after-operand')),
             (r'(\.)([a-zA-Z_]\w*)', bygroups(Operator, Name.Attribute),
              ('#pop', 'after-operand')),
             (r'[a-zA-Z_]\w*:', Name.Label, ('#pop', 'base')),
@@ -955,10 +962,14 @@ class ClojureLexer(RegexLexer):
             (r'\s+', Whitespace),
 
             # numbers
-            (r'-?\d+\.\d+', Number.Float),
-            (r'-?\d+/\d+', Number),
-            (r'-?\d+', Number.Integer),
-            (r'0x-?[abcdef\d]+', Number.Hex),
+            (r'[+-]?0[xX][\da-fA-F]+N?', Number.Hex),
+            # with a radix from 2 to 36
+            (r'[+-]?(?:[2-9]|[12]\d|3[0-6])[rR][\da-zA-Z]+', Number.Integer),
+            (r'[+-]?\d+(?:\.\d*(?:[eE][+-]?\d+)?M?|[eE][+-]?\d+M?|M)',
+             Number.Float),
+            (r'[+-]?\d+/\d+', Number),
+            (r'[+-]?0[0-7]+N?', Number.Oct),
+            (r'[+-]?\d+N?', Number.Integer),
 
             # strings, symbols and characters
             (r'"(\\\\|\\[^\\]|[^"\\])*"', String),
@@ -1203,6 +1214,10 @@ class KotlinLexer(RegexLexer):
             # Imports
             (r'(package|import)(\s+)(\S+)', bygroups(Keyword, Whitespace, Name.Namespace)),
             # Dot access
+            (r'(\?\.)((?:[^\W\d]|\$)[\w$]*)(?=[ \t]*\()',
+             bygroups(Operator, Name.Function.Call)),
+            (r'(\.)((?:[^\W\d]|\$)[\w$]*)(?=[ \t]*\()',
+             bygroups(Punctuation, Name.Function.Call)),
             (r'(\?\.)((?:[^\W\d]|\$)[\w$]*)', bygroups(Operator, Name.Attribute)),
             (r'(\.)((?:[^\W\d]|\$)[\w$]*)', bygroups(Punctuation, Name.Attribute)),
             # Annotations
@@ -1222,6 +1237,9 @@ class KotlinLexer(RegexLexer):
             # Functions
             (r'((?:(?:' + modifiers + r')\s+)*)(fun)(\s+)',
              bygroups(using(this, state='modifiers'), Keyword.Declaration, Whitespace), 'function'),
+            # Named call arguments (declaration parameters have a type after ':').
+            (r'([,(])(\s*)(@?[^\W\d]\w*|`[^`\n]+`)(\s*)(=)(?!=)',
+             bygroups(Punctuation, Whitespace, Name.Variable, Whitespace, Operator)),
             # Operators
             (r'::|!!|\?[:.]', Operator),
             (r'[~^*!%&\[\]<>|+=/?-]', Operator),
@@ -1233,7 +1251,7 @@ class KotlinLexer(RegexLexer):
             (r'\$\$"', String, 'string_2'),
             (r'"""', String, 'multiline_string'),
             (r'"', String, 'string'),
-            (r"'\\.'|'[^\\]'", String.Char),
+            (r"'\\(?:u[0-9a-fA-F]{4}|.)'|'[^\\]'", String.Char),
             # Numbers, with ``_`` allowed between the digits. The lookbehind
             # keeps the end of a range such as ``1..5`` from being a fraction.
             (r'0[xX][0-9a-fA-F_]+[uU]?L?', Number.Hex),

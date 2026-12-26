@@ -21,6 +21,9 @@ __all__ = ['BashLexer', 'BashSessionLexer', 'TcshLexer', 'BatchLexer',
            'PowerShellSessionLexer', 'TcshSessionLexer', 'FishShellLexer',
            'ExeclineLexer']
 
+# Text in which parentheses are balanced, nested at most two deep.
+_balanced = r'[^()]*(?:\([^()]*(?:\([^()]*\)[^()]*)*\)[^()]*)*'
+
 
 class BashLexer(RegexLexer):
     """
@@ -71,6 +74,10 @@ class BashLexer(RegexLexer):
             (r'(?<!\[)!(?:[!$*^%#]|-\d+|\d+|\?(?:[^?\\\n]|\\.)*\??)',
              String.Interpol),
             (r'(\b\w+)(\s*)(\+?=)', bygroups(Name.Variable, Whitespace, Operator)),
+            # An arithmetic command, where a command can start. Without a matching
+            # ``))`` it is two subshells.
+            (r'(?:(?<![^\s;|&(){`])|(?<=for)|(?<=if)|(?<=while)|(?<=until))'
+             rf'\(\((?={_balanced}\)\))', Keyword, 'arithmetic'),
             (r'[\[\]{}()=]', Operator),
             (r'<<<', Operator),  # here-string
             # a here-document without its delimiter line extends to the end
@@ -112,6 +119,7 @@ class BashLexer(RegexLexer):
         ],
         'math': [
             (r'\)\)', Keyword, '#pop'),
+            (r'\(', Operator),  # ``((`` is no arithmetic command here
             (r'\*\*|\|\||<<|>>|[-+*/%^|&<>]', Operator),
             (r'\d+#[\da-zA-Z]+', Number),
             (r'\d+#(?! )', Number),
@@ -119,6 +127,19 @@ class BashLexer(RegexLexer):
             (r'\d+', Number),
             (r'[a-zA-Z_]\w*', Name.Variable),  # user variable
             include('root'),
+        ],
+        'arithmetic': [
+            (r'\)\)', Keyword, '#pop'),
+            # here a single ``)`` means that it was not arithmetic after all
+            include('arithmetic_group'),
+        ],
+        'arithmetic_group': [
+            (r'\(', Operator, 'arithmetic_group'),
+            (r'\)', Operator, '#pop'),
+            # only in a ``[[ ]]`` over several lines
+            (r'(?<=\s)#(?:(?!\)\)).)*', Comment.Single),
+            (r'[!#]', Operator),
+            include('math'),
         ],
         'backticks': [
             (r'`', String.Backtick, '#pop'),
@@ -131,6 +152,8 @@ class BashLexer(RegexLexer):
 
     def analyse_text(text):
         if shebang_matches(text, r'(ba|z|)sh'):
+            return 1
+        if text.startswith(('#compdef ', '#compdef\t')):
             return 1
         if text.startswith('$ '):
             return 0.2
@@ -718,12 +741,12 @@ class PowerShellLexer(RegexLexer):
         'valuefromremainingarguments helpmessage try catch throw').split()
 
     operators = (
-        'and as band bnot bor bxor casesensitive ccontains ceq cge cgt cle '
-        'clike clt cmatch cne cnotcontains cnotlike cnotmatch contains '
-        'creplace eq exact f file ge gt icontains ieq ige igt ile ilike ilt '
-        'imatch ine inotcontains inotlike inotmatch ireplace is isnot le like '
-        'lt match ne not notcontains notlike notmatch or regex replace '
-        'wildcard').split()
+        'and as band bnot bor bxor casesensitive ccontains ceq cge cgt cin cle '
+        'clike clt cmatch cne cnotcontains cnotin cnotlike cnotmatch contains '
+        'creplace eq exact f file ge gt icontains ieq ige igt iin ile ilike '
+        'ilt imatch in ine inotcontains inotin inotlike inotmatch ireplace '
+        'is isnot le like lt match ne not notcontains notin notlike notmatch '
+        'or regex replace wildcard').split()
 
     verbs = (
         'write where watch wait use update unregister unpublish unprotect '
@@ -766,12 +789,12 @@ class PowerShellLexer(RegexLexer):
             (r'#[^\n]*?$', Comment),
             (r'(&lt;|<)#', Comment.Multiline, 'multline'),
             (r'@"\n', String.Heredoc, 'heredoc-double'),
-            (r"@'\n.*?\n'@", String.Heredoc),
+            (r"@'\n", String.Heredoc, 'heredoc-single'),
             # escaped syntax
             (r'`[\'"$@-]', Punctuation),
             (r'"', String.Double, 'string'),
             (r"'([^']|'')*'", String.Single),
-            (r'(\$|@@|@)((global|script|private|env):)?\w+',
+            (r'(\$|@@|@)((global|local|script|private|using|env):)?\w+',
              Name.Variable),
             (r'({})\b'.format('|'.join(keywords)), Keyword),
             (r'-({})\b'.format('|'.join(operators)), Operator),
@@ -779,6 +802,12 @@ class PowerShellLexer(RegexLexer):
             (r'({})\s'.format('|'.join(aliases_)), Name.Builtin),
             (r'\[[a-z_\[][\w. `,\[\]]{0,128}\]', Name.Constant),  # .net [type]s
             (r'-[a-z_]\w*', Name),
+            # numbers, with a type suffix and a multiplier
+            (r'0x[\da-f]+(?:u[lsy]?|[lsyn])?(?:[kmgtp]b)?\b', Number.Hex),
+            (r'0b[01]+(?:u[lsy]?|[lsyn])?(?:[kmgtp]b)?\b', Number.Bin),
+            (r'(?:(?:\d+|(?<![\w.)\]}]))\.\d+(?:e[+-]?\d+)?|\d+e[+-]?\d+|\d+(?=d))'
+             r'(?:u[lsy]?|[lsynd])?(?:[kmgtp]b)?\b', Number.Float),
+            (r'\d+(?:u[lsy]?|[lsyn])?(?:[kmgtp]b)?\b', Number.Integer),
             (r'\w+', Name),
             (r'[.,;:@{}\[\]$()=+*/\\&%!~?^`|<>-]', Punctuation),
         ],
@@ -801,11 +830,16 @@ class PowerShellLexer(RegexLexer):
             (r'"', String.Double, '#pop'),
         ],
         'heredoc-double': [
-            (r'\n"@', String.Heredoc, '#pop'),
+            (r'^"@', String.Heredoc, '#pop'),
             (r'\$\(', Punctuation, 'child'),
             (r'[^$\n]+', String.Heredoc),
             (r".", String.Heredoc),
-        ]
+        ],
+        'heredoc-single': [
+            (r"^'@", String.Heredoc, '#pop'),
+            (r'[^\n]*\n', String.Heredoc),
+            (r'[^\n]+', String.Heredoc),
+        ],
     }
 
 

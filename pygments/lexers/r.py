@@ -50,7 +50,7 @@ class RConsoleLexer(Lexer):
             else:
                 # We have reached a non-prompt line!
                 # If we have stored prompt lines, need to process them first.
-                if current_code_block:
+                if insertions:
                     # Weave together the prompts and highlight code.
                     for index, token, value in do_insertions(
                             insertions, slexer.get_tokens_unprocessed(current_code_block)):
@@ -64,7 +64,7 @@ class RConsoleLexer(Lexer):
         # If we happen to end on a code block with nothing after it, need to
         # process the last code block. This is neither elegant nor DRY so
         # should be changed.
-        if current_code_block or insertions:
+        if insertions:
             for index, token, value in do_insertions(
                     insertions, slexer.get_tokens_unprocessed(current_code_block)):
                 yield code_block_start + index, token, value
@@ -124,6 +124,10 @@ class SLexer(RegexLexer):
             include('comments'),
             # whitespaces
             (r'\s+', Whitespace),
+            # raw strings; without the closing part, they go to the end of the text
+            (r'(?s)[rR](["\'])(-*)'
+             r'(?:\(.*?(?:\)\2\1|\Z)|\[.*?(?:\]\2\1|\Z)|\{.*?(?:\}\2\1|\Z))',
+             String),
             (r'\'', String, 'string_squote'),
             (r'\"', String, 'string_dquote'),
             include('builtin_symbols'),

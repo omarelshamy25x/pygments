@@ -286,6 +286,38 @@ class Future:
         raise NotImplementedError
 
 
+def load_class_from_file(filename, classname, kind, options=None):
+    """Run the file *filename* and return the class *classname* from it.
+
+    This is what ``load_lexer_from_file()`` and the functions for formatters,
+    styles and filters do; *kind* is the name of the sort of class for the
+    error messages.  If *options* is a dict, an instance of the class is
+    created with it and returned.
+
+    Raises :exc:`ClassNotFound` if there are any problems with the file or
+    the class.
+    """
+    try:
+        # This empty dict will contain the namespace for the exec'd file
+        custom_namespace = {}
+        with open(filename, 'rb') as f:
+            exec(f.read(), custom_namespace)
+        # Retrieve the class `classname` from that namespace
+        if classname not in custom_namespace:
+            raise ClassNotFound(f'no valid {classname} class found in {filename}')
+        cls = custom_namespace[classname]
+        if options is None:
+            return cls
+        # And finally instantiate it with the options
+        return cls(**options)
+    except OSError as err:
+        raise ClassNotFound(f'cannot read {filename}: {err}')
+    except ClassNotFound:
+        raise
+    except Exception as err:
+        raise ClassNotFound(f'error when loading custom {kind}: {err}')
+
+
 def guess_decode(text):
     """Decode *text* with guessed encoding.
 
@@ -305,6 +337,39 @@ def guess_decode(text):
         except (UnicodeDecodeError, LookupError):
             text = text.decode('latin1')
             return text, 'latin1'
+
+
+_encoding_map = [(b'\xef\xbb\xbf', 'utf-8'),
+                 (b'\xff\xfe\0\0', 'utf-32'),
+                 (b'\0\0\xfe\xff', 'utf-32be'),
+                 (b'\xff\xfe', 'utf-16'),
+                 (b'\xfe\xff', 'utf-16be')]
+
+
+def decode_text(text, encoding):
+    """Decode the bytes *text* with the encoding option *encoding*.
+
+    Besides the name of a codec, *encoding* can be ``'guess'``, which uses
+    :func:`guess_decode`, or ``'chardet'``, which uses the chardet library
+    unless the text starts with a byte order mark.
+    """
+    if encoding == 'guess':
+        return guess_decode(text)[0]
+    if encoding == 'chardet':
+        try:
+            import chardet
+        except ImportError as e:
+            raise ImportError('To enable chardet encoding guessing, '
+                              'please install the chardet library '
+                              'from http://chardet.feedparser.org/') from e
+        # check for BOM first
+        for bom, bom_encoding in _encoding_map:
+            if text.startswith(bom):
+                return text[len(bom):].decode(bom_encoding, 'replace')
+        # no BOM found, so use chardet
+        enc = chardet.detect(text[:1024])  # Guess using first 1KB
+        return text.decode(enc.get('encoding') or 'utf-8', 'replace')
+    return text.decode(encoding)
 
 
 def guess_decode_from_terminal(text, term):

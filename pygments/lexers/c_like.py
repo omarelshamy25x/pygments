@@ -741,13 +741,26 @@ class PromelaLexer(CLexer):
     }
 
 
+class _FlexCLexer(CLexer):
+    tokens = {
+        'keywords': [
+            (words(('yylex', 'yyleng', 'yytext', 'yymore', 'yyless', 'yywrap',
+                    'yyin', 'yyout', 'yylineno', 'YYSTATE', 'YY_START',
+                    'BEGIN', 'INITIAL', 'REJECT', 'ECHO', 'input', 'unput',
+                    'yyinput', 'yyunput', 'yy_push_state', 'yy_pop_state',
+                    'yy_top_state'), suffix=r'\b'), Name.Builtin),
+            inherit,
+        ],
+    }
+
+
 class FlexLexer(RegexLexer):
     """
     Lexer for `Flex <https://github.com/westes/flex>`_ scanner definitions.
     """
 
     name = 'Flex'
-    aliases = ['flex']
+    aliases = ['flex', 'lex']
     filenames = ['*.lex', '*.l']
     mimetypes = ['text/x-lex']
     url = 'https://github.com/westes/flex'
@@ -762,7 +775,7 @@ class FlexLexer(RegexLexer):
             (r'^(%option|%s|%x|%array|%pointer)\b', Keyword, 'directive'),
             (r'^([a-zA-Z_][\w-]*)([ \t]+)',
              bygroups(Name.Constant, Whitespace), 'definition-pattern'),
-            (r'^[ \t]+[^\n]*', using(CLexer)),
+            (r'^[ \t]+[^\n]*', using(_FlexCLexer)),
             (r'/\*', Comment.Multiline, 'comment'),
             (r'[ \t\r]+|\n', Whitespace),
             (r'\S+', Text),
@@ -778,19 +791,27 @@ class FlexLexer(RegexLexer):
         # Flex copies everything in %{ ... %} to the generated C source.
         'verbatim': [
             (r'^%\}[^\S\n]*(?:\n|$)', Comment.Preproc, '#pop'),
-            (r'(?s:.+?)(?=^%\}[^\S\n]*(?:\n|$)|\Z)', using(CLexer)),
+            (r'(?s:.+?)(?=^%\}[^\S\n]*(?:\n|$)|\Z)', using(_FlexCLexer)),
         ],
         'rules': [
             (r'^%%[ \t]*(?:\r?\n|$)', Comment.Preproc, ('#pop', 'usercode')),
             (r'^%\{[^\S\n]*(?:\n|$)', Comment.Preproc, 'verbatim'),
             # Start condition scopes enclose rules, not C statements.
             (r'^(<[^>\n]*>)([ \t]*)(\{)([ \t]*)(\n|$)',
-             bygroups(Name.Label, Whitespace, Punctuation, Whitespace, Whitespace)),
+             bygroups(Name.Label, Whitespace, Punctuation, Whitespace, Whitespace), 'scope'),
             (r'^\}[ \t]*(?:\r?\n|$)', Punctuation),
-            (r'^[ \t]+[^\n]*', using(CLexer)),
+            (r'^[ \t]+[^\n]*', using(_FlexCLexer)),
             (r'[ \t\r]+', Whitespace),
             (r'\n', Whitespace),
             default('rule-pattern'),
+        ],
+        'scope': [
+            (r'^[ \t]*\}[ \t]*(?:\r?\n|$)', Punctuation, '#pop'),
+            (r'^([ \t]*)(<[^>\n]*>)([ \t]*)(\{)([ \t]*)(\n|$)',
+             bygroups(Whitespace, Name.Label, Whitespace, Punctuation,
+                      Whitespace, Whitespace), 'scope'),
+            (r'^[ \t]+(?=\S)', Whitespace),
+            include('rules'),
         ],
         'definition-pattern': [
             (r'\n', Whitespace, '#pop'),
@@ -854,21 +875,21 @@ class FlexLexer(RegexLexer):
             (r'"', String.Double, 'c-string'),
             (r"'", String.Char, 'c-char'),
             (r'\\\n', Whitespace),
-            (r'[^\'"/\n\\]+', using(CLexer)),
-            (r'[/\\]', using(CLexer)),
+            (r'[^\'"/\n\\]+', using(_FlexCLexer)),
+            (r'[/\\]', using(_FlexCLexer)),
             (r'\n', Whitespace, '#pop'),
         ],
         # Consume C strings and comments before braces so they cannot affect
         # nesting. Other C fragments are delegated to the C lexer.
         'c-block': [
-            (r'^[ \t]*\#(?:[^\n\\]|\\[^\n]|\\\n)*', using(CLexer)),
+            (r'^[ \t]*\#(?:[^\n\\]|\\[^\n]|\\\n)*', using(_FlexCLexer)),
             (r'/\*', Comment.Multiline, 'comment'),
             (r'//[^\n]*', Comment.Single),
             (r'"', String.Double, 'c-string'),
             (r"'", String.Char, 'c-char'),
             (r'\{', Punctuation, '#push'),
             (r'\}', Punctuation, '#pop'),
-            (r'[^{}\'"/\n]+', using(CLexer)),
+            (r'[^{}\'"/\n]+', using(_FlexCLexer)),
             (r'\n', Whitespace),
             (r'/', Operator),
         ],
@@ -890,6 +911,6 @@ class FlexLexer(RegexLexer):
             (r'\*', Comment.Multiline),
         ],
         'usercode': [
-            (r'[\s\S]+', using(CLexer)),
+            (r'[\s\S]+', using(_FlexCLexer)),
         ],
     }

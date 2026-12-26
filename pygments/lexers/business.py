@@ -46,6 +46,7 @@ class CobolLexer(RegexLexer):
         'root': [
             include('comment'),
             include('strings'),
+            (r'(?<![\w.-])\d[\w-]*[a-z_][\w-]*', Name.Variable),
             include('core'),
             include('nums'),
             (r'[a-z0-9]([\w\-]*[a-z0-9]+)?', Name.Variable),
@@ -307,7 +308,7 @@ class ABAPLexer(RegexLexer):
              r'INTERFACE-POOL|INVERTED-DATE|'
              r'LOAD-OF-PROGRAM|LOG-POINT|'
              r'MESSAGE-ID|MOVE-CORRESPONDING|MULTIPLY-CORRESPONDING|'
-             r'NEW-LINE|NEW-PAGE|NEW-SECTION|NO-EXTENSION|'
+             r'NEW-LINE|NEW-PAGE|NEW-SECTION|NO-EXTENSION|NO-GAPS?|'
              r'OUTPUT-LENGTH|PRINT-CONTROL|'
              r'SELECT-OPTIONS|START-OF-SELECTION|SUBTRACT-CORRESPONDING|'
              r'SYNTAX-CHECK|SYSTEM-EXCEPTIONS|'
@@ -385,7 +386,7 @@ class ABAPLexer(RegexLexer):
              r'ELSE(IF)?|ENDAT|ENDCASE|ENDCATCH|ENDCLASS|ENDDO|ENDFORM|ENDFUNCTION|'
              r'ENDIF|ENDINTERFACE|ENDLOOP|ENDMETHOD|ENDMODULE|ENDSELECT|ENDTRY|ENDWHILE|'
              r'ENHANCEMENT|EVENTS|EXACT|EXCEPTIONS?|EXIT|EXPONENT|EXPORT|EXPORTING|EXTRACT|'
-             r'FETCH|FIELDS?|FOR|FORM|FORMAT|FREE|FROM|FUNCTION|'
+             r'FETCH|FIELDS?|FINAL|FOR|FORM|FORMAT|FREE|FROM|FUNCTION|'
              r'HIDE|'
              r'ID|IF|IMPORT|IMPLEMENTATION|IMPORTING|IN|INCLUDE|INCLUDING|'
              r'INDEX|INFOTYPES|INITIALIZATION|INTERFACE|INTERFACES|INTO|'
@@ -442,7 +443,9 @@ class ABAPLexer(RegexLexer):
             (r'[=\-]>|[?*<>=\-+&]', Operator),
             (r"'(''|[^'])*'", String.Single),
             (r"`([^`])*`", String.Single),
-            (r"([|}])([^{}|]*?)([|{])",
+            # string template, which ends at the end of its line if it has no
+            # closing delimiter
+            (r"([|}])((?:[^{}|\\\n]|\\.)*\\?)([|{]|$)",
              bygroups(Punctuation, String.Single, Punctuation)),
             (r'[/;:()\[\],.]', Punctuation),
             (r'(!)(\w+)', bygroups(Operator, Name)),

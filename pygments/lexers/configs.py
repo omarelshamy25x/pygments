@@ -65,8 +65,9 @@ class IniLexer(RegexLexer):
             (r'(.+?)$', Name.Attribute),
         ],
         'quoted_value': [
-            (r'''([^"'\n]*)(["'])(\s*)''',
-             bygroups(String, String, Whitespace), "#pop"),
+            # The opening quote was consumed by the assignment rule.
+            (r'(?<=")([^"\n]*)(")(\s*)', bygroups(String, String, Whitespace), '#pop'),
+            (r"(?<=')([^'\n]*)(')(\s*)", bygroups(String, String, Whitespace), '#pop'),
             (r'[;#].*', Comment.Single),
             (r'$', String, "#pop"),
             # No closing quote on the line: take the text up to a comment at
@@ -207,12 +208,18 @@ class RegeditLexer(RegexLexer):
         ],
         'value': [
             (r'-', Operator, '#pop'),  # delete value
-            (r'(dword|hex(?:\([0-9a-fA-F]\))?)(:)([0-9a-fA-F,]+)',
+            (r'(dword)(:)([0-9a-fA-F,]+)',
              bygroups(Name.Variable, Punctuation, Number), '#pop'),
-            # As far as I know, .reg files do not support line continuation.
+            (r'(hex(?:\([0-9a-fA-F]\))?)(:)',
+             bygroups(Name.Variable, Punctuation), ('#pop', 'hex-value')),
             (r'.+', String, '#pop'),
             default('#pop'),
-        ]
+        ],
+        'hex-value': [
+            (r'[0-9a-fA-F,]+', Number),
+            (r'(\\)(\n[ \t]*)', bygroups(Punctuation, Whitespace)),
+            default('#pop'),
+        ],
     }
 
     def analyse_text(text):
@@ -236,25 +243,25 @@ class PropertiesLexer(RegexLexer):
     tokens = {
         'root': [
             # comments
-            (r'[!#].*|/{2}.*', Comment.Single),
+            (r'[!#].*', Comment.Single),
             # ending a comment or whitespace-only line
             (r'\n', Whitespace),
-            # eat whitespace at the beginning of a line
-            (r'^[^\S\n]+', Whitespace),
+            # Properties.load only skips spaces, tabs and form feeds.
+            (r'^[ \t\f]+', Whitespace),
             # start lexing a key
             default('key'),
         ],
         'key': [
             # non-escaped key characters
-            (r'[^\\:=\s]+', Name.Attribute),
+            (r'[^\\:= \t\f\n]+', Name.Attribute),
             # escapes
             include('escapes'),
             # separator is the first non-escaped whitespace or colon or '=' on the line;
             # if it's whitespace, = and : are gobbled after it
-            (r'([^\S\n]*)([:=])([^\S\n]*)',
+            (r'([ \t\f]*)([:=])([ \t\f]*)',
              bygroups(Whitespace, Operator, Whitespace),
              ('#pop', 'value')),
-            (r'[^\S\n]+', Whitespace, ('#pop', 'value')),
+            (r'[ \t\f]+', Whitespace, ('#pop', 'value')),
             # maybe we got no value after all
             (r'\n', Whitespace, '#pop'),
         ],
@@ -268,7 +275,7 @@ class PropertiesLexer(RegexLexer):
         ],
         'escapes': [
             # line continuations; these gobble whitespace at the beginning of the next line
-            (r'(\\\n)([^\S\n]*)', bygroups(String.Escape, Whitespace)),
+            (r'(\\\n)([ \t\f]*)', bygroups(String.Escape, Whitespace)),
             # other escapes
             (r'\\([\s\S])', String.Escape),
         ],
@@ -838,6 +845,12 @@ class TerraformLexer(ExtendedRegexLexer):
             include('basic'),
             include('whitespace'),
 
+            # A minus sign is an operator here, not part of a name.  The
+            # block and assignment rules in ``basic`` scan a whole word
+            # before they fail on it, so matching a run of dashes keeps a
+            # long run from being re-scanned at every position.
+            (r'-+', Operator),
+
             # Strings
             (r'(".*")', bygroups(String.Double)),
 
@@ -850,9 +863,12 @@ class TerraformLexer(ExtendedRegexLexer):
             include('identifier'),
             include('punctuation'),
             (r'[0-9]+', Number),
-            # A word that no rule accepts: take all of it at once, since the
-            # rules of the 'basic' state scan the whole word each time they fail.
-            (r'[0-9a-zA-Z_-]+', Error),
+
+            # Bare words, e.g. the provider reference in ``provider = aws``.
+            # Taking the whole word at once also keeps the rules of 'basic',
+            # which scan the whole word each time they fail, from re-scanning
+            # the rest of it at every position.
+            (r'[a-zA-Z_][\w-]*', Name),
         ],
         'basic': [
             (r'\s*/\*', Comment.Multiline, 'comment'),

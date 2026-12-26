@@ -28,6 +28,9 @@ JS_IDENT_PART = ('(?:[$' + uni.combine('Lu', 'Ll', 'Lt', 'Lm', 'Lo', 'Nl',
                                        'Mn', 'Mc', 'Nd', 'Pc') +
                  '\u200c\u200d]|\\\\u[a-fA-F0-9]{4})')
 JS_IDENT = JS_IDENT_START + '(?:' + JS_IDENT_PART + ')*'
+# Takes every non-ASCII character for a part of a name.  This compiles in a
+# fraction of the time, so it is for rules that have more than a name in them.
+JS_IDENT_LOOSE = r'(?!\d)(?:[$a-zA-Z0-9_]|[^\x00-\x7f\s]|\\u[a-fA-F0-9]{4})+'
 JS_ESCAPE = r'\\(?:x[0-9a-fA-F]{2}|u(?:[0-9a-fA-F]{4}|\{[0-9a-fA-F]+\})|\r\n|.)'
 
 
@@ -56,7 +59,7 @@ class JavascriptLexer(RegexLexer):
         'slashstartsregex': [
             include('commentsandwhitespace'),
             (r'/(\\.|[^[/\\\n]|\[(\\.|[^\]\\\n])*])+/'
-             r'([gimuysd]+\b|\B)', String.Regex, '#pop'),
+             r'([gimuysdv]+\b|\B)', String.Regex, '#pop'),
             (r'(?=/)', Text, ('#pop', 'badregex')),
             default('#pop')
         ],
@@ -84,6 +87,8 @@ class JavascriptLexer(RegexLexer):
             (r'~|\?\?=?|\?|:|\\(?=\n)|'
              r'(<<|>>>?|==?|!=?|(?:\*\*|\|\||&&|[-<>+*%&|^/]))=?', Operator, 'slashstartsregex'),
             (r'[{(\[;,]', Punctuation, 'slashstartsregex'),
+            (r'(\.)(' + JS_IDENT_LOOSE + r')(?=[ \t]*\()',
+             bygroups(Punctuation, Name.Function.Call)),
             (r'[})\].]', Punctuation),
 
             (r'(typeof|instanceof|in|void|delete|new)\b', Operator.Word, 'slashstartsregex'),
@@ -127,7 +132,7 @@ class JavascriptLexer(RegexLexer):
             (r"'(?=(?:[^'\\\n]|\\.)*')", String.Single, 'string-single'),
             (r'`', String.Backtick, 'interp'),
             # private identifier
-            (r'#' + JS_IDENT, Name),
+            (r'#' + JS_IDENT_LOOSE, Name),
         ],
         # a string does not continue after an unescaped newline
         'string-double': [
@@ -190,21 +195,21 @@ class TypeScriptLexer(JavascriptLexer):
             (r'\b(module)(\s+)([\w?.$]+)(\s*)',
              bygroups(Keyword.Reserved, Whitespace, Name.Other, Whitespace), 'slashstartsregex'),
             # A variable initializer introduces a value, unlike "type T = {...}".
-            (r'(const|let|var)(\s+)(' + JS_IDENT + r')(\s*)(=)(\s*)(\{)',
+            (r'(const|let|var)(\s+)(' + JS_IDENT_LOOSE + r')(\s*)(=)(\s*)(\{)',
              bygroups(Keyword.Declaration, Whitespace, Name.Other, Whitespace,
                       Operator, Whitespace, Punctuation), ('object', 'object-key')),
             # Match stuff like: (function: return type)
             (r'([\w?.$]{1,100})(\s*)(:)(\s*)([\w?.$]+)',
              bygroups(Name.Other, Whitespace, Operator, Whitespace, Keyword.Type)),
             # Match stuff like: Decorators
-            (r'@' + JS_IDENT, Keyword.Declaration),
+            (r'@' + JS_IDENT_LOOSE, Keyword.Declaration),
             inherit,
         ],
         'object-key': [
             include('commentsandwhitespace'),
             # Consume the key and colon before the type annotation rule can
             # take the value. Let the normal rules classify the expression.
-            (r'(' + JS_IDENT + r')(\s*)(:)', bygroups(Name.Other, Whitespace, Operator),
+            (r'(' + JS_IDENT_LOOSE + r')(\s*)(:)', bygroups(Name.Other, Whitespace, Operator),
              ('#pop', 'slashstartsregex')),
             default('#pop'),
         ],
@@ -500,8 +505,17 @@ class DartLexer(RegexLexer):
             (r'[^\S\n]+', Whitespace),
             (r'(//.*?)(\n)', bygroups(Comment.Single, Whitespace)),
             (r'/\*.*?\*/', Comment.Multiline),
+            (r'\b(mixin)(\s+)(class)\b(\s+)',
+             bygroups(Keyword.Declaration, Whitespace, Keyword.Declaration,
+                      Whitespace), 'class'),
+            (r'\b(extension)(\s+)(type)\b(\s+)(?:(const)\b(\s+))?',
+             bygroups(Keyword.Declaration, Whitespace, Keyword.Declaration,
+                      Whitespace, Keyword, Whitespace), 'class'),
             (r'\b(class|extension|mixin)\b(\s+)',
              bygroups(Keyword.Declaration, Whitespace), 'class'),
+            # class modifiers (Dart 3), only before a class or mixin
+            (r'\b(?:base|interface|sealed)\b(?=\s+(?:class|mixin)\b)',
+             Keyword.Declaration),
             (r'\b(as|assert|break|case|catch|const|continue|default|do|else|finally|'
              r'for|if|in|is|new|rethrow|return|super|switch|this|throw|try|while)\b',
              Keyword),
@@ -517,6 +531,10 @@ class DartLexer(RegexLexer):
             (r'[~!%^&*+=|?:<>/-]|as\b', Operator),
             (r'@[a-zA-Z_$]\w*', Name.Decorator),
             (r'[a-zA-Z_$]\w*:', Name.Label),
+            # A type-qualified name can also be a named constructor declaration.
+            (r'([A-Z]\w*)(\.)([a-zA-Z_$]\w*)(?=[ \t]*\()',
+             bygroups(Name, Punctuation, Name)),
+            (r'(?<=\.)[a-zA-Z_$]\w*(?=[ \t]*\()', Name.Function.Call),
             (r'[a-zA-Z_$]\w*', Name),
             (r'0[xX][0-9a-fA-F](?:_*[0-9a-fA-F])*', Number.Hex),
             (rf'{_digits}(?:\.{_digits})?(?:{_exponent})?', Number),

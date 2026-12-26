@@ -496,8 +496,12 @@ class HtmlFormatter(Formatter):
                 style += f'color: {ndef.color}; '
             if ndef.bold:
                 style += 'font-weight: bold; '
+            elif self._has_style_reset(ttype, 'nobold'):
+                style += 'font-weight: normal; '
             if ndef.italic:
                 style += 'font-style: italic; '
+            elif self._has_style_reset(ttype, 'noitalic'):
+                style += 'font-style: normal; '
             if ndef.underline:
                 style += 'text-decoration: underline; '
             if ndef.bgcolor:
@@ -509,6 +513,18 @@ class HtmlFormatter(Formatter):
                 # save len(ttype) to enable ordering the styles by
                 # hierarchy (necessary for CSS cascading rules!)
                 c2s[name] = (style[:-2], ttype, len(ttype))
+
+    def _has_style_reset(self, ttype, reset):
+        # False in the resolved style can mean either an explicit reset or an
+        # unspecified value. Only the former should override surrounding CSS.
+        while ttype is not None:
+            definitions = self.style.styles.get(ttype, '').split()
+            if reset in definitions:
+                return True
+            if 'noinherit' in definitions:
+                return reset in self.style.styles.get(Token, '').split()
+            ttype = ttype.parent
+        return False
 
     def get_style_defs(self, arg=None):
         """
@@ -542,6 +558,8 @@ class HtmlFormatter(Formatter):
         return lines
 
     def get_background_style_defs(self, arg=None):
+        if arg is None and self.options.get('cssclass'):
+            arg = '.' + self.cssclass
         prefix = self.get_css_prefix(arg)
         bg_color = self._global_colors.background_color
         hl_color = self._global_colors.highlight_color
@@ -609,6 +627,11 @@ class HtmlFormatter(Formatter):
         background_color = self._global_colors.line_number_special_background_color
         return f'color: {color}; background-color: {background_color}; padding-left: 5px; padding-right: 5px;'
 
+    def _linenos_style_attrs(self):
+        # the ``style`` attributes of the normal and special line numbers
+        return (f' style="{html_escape(self._linenos_style)}"',
+                f' style="{html_escape(self._linenos_special_style)}"')
+
     def _escape_option(self, value):
         return escape_option(value, self.raw_options)
 
@@ -675,6 +698,7 @@ class HtmlFormatter(Formatter):
         anchor_name = self.lineanchors or self.linespans
         aln = self.anchorlinenos
         nocls = self.noclasses
+        linenos_attr, linenos_special_attr = self._linenos_style_attrs()
 
         lines = []
 
@@ -691,9 +715,9 @@ class HtmlFormatter(Formatter):
 
             if nocls:
                 if special_line:
-                    style = f' style="{self._linenos_special_style}"'
+                    style = linenos_special_attr
                 else:
-                    style = f' style="{self._linenos_style}"'
+                    style = linenos_attr
             else:
                 if special_line:
                     style = ' class="special"'
@@ -738,6 +762,7 @@ class HtmlFormatter(Formatter):
         anchor_name = self.lineanchors or self.linespans
         aln = self.anchorlinenos
         nocls = self.noclasses
+        linenos_attr, linenos_special_attr = self._linenos_style_attrs()
 
         for _, inner_line in inner_lines:
             print_line = num % st == 0
@@ -750,9 +775,9 @@ class HtmlFormatter(Formatter):
 
             if nocls:
                 if special_line:
-                    style = f' style="{self._linenos_special_style}"'
+                    style = linenos_special_attr
                 else:
-                    style = f' style="{self._linenos_style}"'
+                    style = linenos_attr
             else:
                 if special_line:
                     style = ' class="linenos special"'
@@ -797,7 +822,8 @@ class HtmlFormatter(Formatter):
         style = []
         if (self.noclasses and not self.nobackground and
                 self._global_colors.background_color is not None):
-            style.append(f'background: {self._global_colors.background_color}')
+            style.append('background: ' + html_escape(
+                self._global_colors.background_color))
         if self.cssstyles:
             style.append(self.cssstyles)
         style = '; '.join(style)
@@ -863,7 +889,7 @@ class HtmlFormatter(Formatter):
                     css_style = self._get_css_inline_styles(ttype)
                     if css_style:
                         css_style = self.class2style[css_style][0]
-                        cspan = f'<span style="{css_style}"{title}>'
+                        cspan = f'<span style="{html_escape(css_style)}"{title}>'
                     else:
                         cspan = ''
                 else:
@@ -952,7 +978,8 @@ class HtmlFormatter(Formatter):
                 if self.noclasses:
                     style = ''
                     if self._global_colors.highlight_color is not None:
-                        style = (f' style="background-color: {self._global_colors.highlight_color}"')
+                        color = html_escape(self._global_colors.highlight_color)
+                        style = f' style="background-color: {color}"'
                     yield 1, f'<span{style}>{value}</span>'
                 else:
                     yield 1, f'<span class="hll">{value}</span>'

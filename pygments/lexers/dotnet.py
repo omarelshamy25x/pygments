@@ -70,6 +70,7 @@ class CSharpLexer(RegexLexer):
 
     tokens = {}
     token_variants = True
+    cs_digits = r'[0-9](?:_*[0-9])*'
 
     for levelname, cs_ident in levels.items():
         tokens[levelname] = {
@@ -140,15 +141,16 @@ class CSharpLexer(RegexLexer):
                 (cs_ident, Name),
             ],
             'numbers_int': [
-                (r"0[xX][0-9a-fA-F]+(([uU][lL]?)|[lL][uU]?)?", Number.Hex),
-                (r"0[bB][01]+(([uU][lL]?)|[lL][uU]?)?", Number.Bin),
-                (r"[0-9]+(([uU][lL]?)|[lL][uU]?)?", Number.Integer),
+                (r"0[xX]_*[0-9a-fA-F](?:_*[0-9a-fA-F])*"
+                 r"(([uU][lL]?)|[lL][uU]?)?", Number.Hex),
+                (r"0[bB]_*[01](?:_*[01])*(([uU][lL]?)|[lL][uU]?)?", Number.Bin),
+                (cs_digits + r"(([uU][lL]?)|[lL][uU]?)?", Number.Integer),
             ],
             'numbers_float': [
-                (r"([0-9]+\.[0-9]+([eE][+-]?[0-9]+)?[fFdDmM]?)|"
-                 r"(\.[0-9]+([eE][+-]?[0-9]+)?[fFdDmM]?)|"
-                 r"([0-9]+([eE][+-]?[0-9]+)[fFdDmM]?)|"
-                 r"([0-9]+[fFdDmM])", Number.Float),
+                (rf"({cs_digits}\.{cs_digits}([eE][+-]?{cs_digits})?[fFdDmM]?)|"
+                 rf"(\.{cs_digits}([eE][+-]?{cs_digits})?[fFdDmM]?)|"
+                 rf"({cs_digits}([eE][+-]?{cs_digits})[fFdDmM]?)|"
+                 rf"({cs_digits}[fFdDmM])", Number.Float),
             ],
             'numbers': [
                 include('numbers_float'),
@@ -501,6 +503,8 @@ class VbNetLexer(RegexLexer):
             (r'(\$)(")', bygroups(String.Affix, String), 'interpolated-string'),
             ('"', String, 'string'),
             (r'(_)(\n)', bygroups(Text, Whitespace)),  # Line continuation  (must be before Name)
+            (r'[^\W\d]\w*(?=[ \t]*\([ \t]*[^\W\d]\w*[ \t]*:=)',
+             Name.Function.Call),
             (uni_name + '[%&@!#$]?', Name),
             ('#.*?#', Literal.Date),
             (rf'({digits}\.(?:{digits})?|\.{digits})(F[+-]?[0-9]+)?', Number.Float),
@@ -730,7 +734,8 @@ class FSharpLexer(RegexLexer):
              r'[fFmM]?', Number.Float),
             (r'\d[\d_]*[uU]?[yslLnQRZINGmM]?', Number.Integer),
 
-            (r"'(?:(\\[\\\"'ntbr ])|(\\[0-9]{3})|(\\x[0-9a-fA-F]{2}))'B?",
+            (r"'(?:(\\[\\\"'ntbrafv ])|(\\[0-9]{3})|(\\x[0-9a-fA-F]{2})|"
+             r"(\\u[0-9a-fA-F]{4})|(\\U[0-9a-fA-F]{8}))'B?",
              String.Char),
             (r"'.'", String.Char),
             (r"'", Keyword),  # a stray quote is another syntax element
